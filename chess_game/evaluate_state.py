@@ -1,6 +1,9 @@
 import chess
 import random
 
+MATE_SCORE = 100000
+INF = 10 ** 9
+
 
 def sorted_moves(board: chess.Board, white: bool, is_maximizing: bool = True) -> list:
     """
@@ -14,7 +17,7 @@ def sorted_moves(board: chess.Board, white: bool, is_maximizing: bool = True) ->
 
     for move in board.legal_moves:
         board.push(move)
-        possible.append((move, evaluate_game(board, white)))
+        possible.append((move, evaluate_game(board, white, noise=True)))
         board.pop()
 
     possible.sort(key=lambda x: x[1], reverse=is_maximizing)
@@ -22,46 +25,52 @@ def sorted_moves(board: chess.Board, white: bool, is_maximizing: bool = True) ->
     return possible
 
 
-def evaluate_game(board: chess.Board, white: bool) -> int:
+def evaluate_game(board: chess.Board, white: bool, noise: bool = False) -> int:
     """
     Evaluar el estado del juego
     :param board: tablero
     :param white: color del jugador
+    :param noise: agregar ruido aleatorio
     :return: valor del juego
     """
-    score: int = random.randint(0, 1)
+    if board.is_checkmate():
+        return -MATE_SCORE if board.turn == white else MATE_SCORE
+    if board.is_stalemate() or board.is_insufficient_material():
+        return 0
 
-    for (piece, value, positions) in [(chess.PAWN, 100, position_pawns), (chess.BISHOP, 330, position_bishops),
-                                      (chess.KNIGHT, 320, position_knights), (chess.ROOK, 500, position_rocks),
-                                      (chess.QUEEN, 900, position_queens), (chess.KING, 20000, position_kings)]:
-        pieces = board.pieces(piece, white)
-        score += len(pieces) * value
-        score += position_determinate(pieces, positions, white)
-
-        pieces = board.pieces(piece, not white)
-        score -= len(board.pieces(piece, not white)) * value
-        score -= position_determinate(pieces, positions, not white)
-
-    if board.turn == chess.BLACK and white and board.is_checkmate():
-        score += 100000
-    if board.turn == chess.WHITE and white and board.is_checkmate():
-        score -= 100000
-
+    score: int = random.randint(0, 1) if noise else 0
+    score += material_position(board, white)
     return score
 
 
-def position_determinate(pieces, position: list, white: bool):
+def evaluate_static(board: chess.Board) -> int:
     """
-    Valor posicional del juego
-    :param pieces:
-    :param position:
-    :param white:
-    :return:
+    Evaluacion estatica desde la perspectiva del jugador que mueve
+    :param board: tablero
+    :return: valor del juego
+    """
+    return material_position(board, board.turn)
+
+
+def material_position(board: chess.Board, white: bool) -> int:
+    """
+    Material y valor posicional
+    :param board: tablero
+    :param white: color del jugador
+    :return: valor
     """
     score: int = 0
+    mine, theirs = board.occupied_co[white], board.occupied_co[not white]
+    my_tables, their_tables = PIECE_SQUARE[white], PIECE_SQUARE[not white]
 
-    for i in pieces:
-        score += position[i] if not white else position[len(position) - 1 - i]
+    for piece, mask in ((chess.PAWN, board.pawns), (chess.KNIGHT, board.knights), (chess.BISHOP, board.bishops),
+                        (chess.ROOK, board.rooks), (chess.QUEEN, board.queens), (chess.KING, board.kings)):
+        table = my_tables[piece]
+        for square in chess.scan_forward(mask & mine):
+            score += table[square]
+        table = their_tables[piece]
+        for square in chess.scan_forward(mask & theirs):
+            score -= table[square]
 
     return score
 
@@ -119,3 +128,25 @@ position_kings = [-30, -40, -40, -50, -50, -40, -40, -30,
                   -10, -20, -20, -20, -20, -20, -20, -10,
                   20, 20, 0, 0, 0, 0, 20, 20,
                   20, 30, 10, 0, 0, 10, 30, 20]
+
+
+PIECE_VALUES = {chess.PAWN: 100, chess.KNIGHT: 320, chess.BISHOP: 330, chess.ROOK: 500, chess.QUEEN: 900,
+                chess.KING: 20000}
+
+
+def build_piece_square(position: list, value: int, white: bool) -> list:
+    """
+    Tabla material + posicion indexada por casilla (a1 = 0). Las tablas estan escritas desde la fila 8
+    :param position: tabla posicional
+    :param value: valor material de la pieza
+    :param white: color del jugador
+    :return: tabla por casilla
+    """
+    return [value + (position[square ^ 56] if white else position[square]) for square in chess.SQUARES]
+
+
+PIECE_SQUARE = {color: {piece: build_piece_square(position, PIECE_VALUES[piece], color)
+                        for piece, position in ((chess.PAWN, position_pawns), (chess.KNIGHT, position_knights),
+                                                (chess.BISHOP, position_bishops), (chess.ROOK, position_rocks),
+                                                (chess.QUEEN, position_queens), (chess.KING, position_kings))}
+                for color in chess.COLORS}
