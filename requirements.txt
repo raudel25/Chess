@@ -1,5 +1,5 @@
 chess==1.11.2
-numpy==2.3.2
 pygame==2.6.1
 pygame_menu==4.5.2
 stockfish==3.28.0
+pytest
